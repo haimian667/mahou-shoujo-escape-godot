@@ -1994,7 +1994,13 @@ func chat_tick(now):
 		if typing and (orig.trying or get_tree().paused or leaving.visible):
 			close_chat()
 		return
-	var y = 144 if touch_ui and typing else get_viewport().get_visible_rect().size.y - 144
+	var y = 144.
+	if not (touch_ui and typing):
+		y = get_viewport().get_visible_rect().size.y - 144
+		var posture = stage.get_node_or_null("Overlay/Location/PostureControls")
+		if posture and posture.is_visible_in_tree():
+			# Input height 40, panel backing 8, gap 8. The log follows from y.
+			y = minf(y, posture.get_global_rect().position.y - 56)
 	if touch_ui:
 		send_btn.visible = typing
 		done_btn.visible = typing

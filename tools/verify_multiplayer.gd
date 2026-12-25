@@ -46,6 +46,61 @@ func check_resources() -> void:
 	room.device.close_view()
 
 
+## Chat stays clear of the posture panel. The host uses the desktop layout, the guest the touch one.
+func check_chat_layout() -> void:
+	var panel: Control = room.stage.get_node("Overlay/Location/PostureControls")
+	var height: float = room.get_viewport().get_visible_rect().size.y
+	var saved := [panel.position, panel.size, room.chat_until]
+	var touch: bool = room.touch_ui
+	var fixed := height - 144.0
+	check(touch == (role == "guest"), "chat layout under test")
+	check(panel.is_visible_in_tree(), "posture panel shown")
+	room.chat_until = Time.get_ticks_msec() + 60000
+	check_chat_at(panel, "original", fixed, fixed - 145.0)
+	room.open_chat()
+	check(room.typing, "chat opens for layout")
+	check_chat_at(panel, "original typing", 144.0 if touch else fixed, 208.0 if touch else fixed - 145.0)
+	# The two-column panel of the newer interface, as measured in 0.03-fix4:
+	# x 12, width 254-280, height 176, bottom edge 6 above the viewport's, same on touch and desktop.
+	panel.size = Vector2(278, 176)
+	panel.position = Vector2(12, height - 6 - 176)
+	check(is_equal_approx(panel.size.y, 176.0), "tall panel height")
+	if touch:
+		check_chat_at(panel, "tall typing", 144.0, 208.0)
+	else:
+		check_chat_at(panel, "tall typing")
+	room.close_chat()
+	check_chat_at(panel, "tall")
+	panel.hide()
+	check_chat_at(panel, "hidden", fixed, fixed - 145.0)
+	panel.show()
+	var node_name := panel.name
+	panel.name = "Absent"
+	check_chat_at(panel, "absent", fixed, fixed - 145.0)
+	panel.name = node_name
+	panel.size = saved[1]
+	panel.position = saved[0]
+	check_chat_at(panel, "restored", fixed, fixed - 145.0)
+	room.chat_until = saved[2]
+
+
+## Refresh once through the frame entry. Expect fixed positions, or a clear panel when none are given.
+func check_chat_at(panel: Control, label: String, box_y := NAN, log_y := NAN) -> void:
+	room._process(0.0)
+	var box: Rect2 = room.chatbox.get_global_rect()
+	var lines: Rect2 = room.chatlog.get_global_rect()
+	check(room.chatlog.visible, "chat log shown, " + label)
+	if is_nan(box_y):
+		# Panel backing 8, gap 8.
+		var limit := panel.get_global_rect().position.y - 16
+		check(lines.end.y <= limit, "chat log clears panel, " + label)
+		if room.chatbox.visible:
+			check(box.end.y <= limit, "chat input clears panel, " + label)
+	else:
+		check(is_equal_approx(box.position.y, box_y), "chat input position, " + label)
+		check(is_equal_approx(lines.position.y, log_y), "chat log position, " + label)
+
+
 func exercise(owner: bool, port: int) -> void:
 	if not check(change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene")) == OK, "title"):
 		return
@@ -53,6 +108,7 @@ func exercise(owner: bool, port: int) -> void:
 		return
 	await create_timer(0.25).timeout
 	check_resources()
+	room.touch_ui = not owner
 	room.entry.pressed.emit()
 	if owner:
 		room.choose_host.pressed.emit()
@@ -90,6 +146,7 @@ func exercise(owner: bool, port: int) -> void:
 	room.viewer.open_player(other)
 	check(room.viewer.opened and room.viewer.target == other, "inspect peer")
 	room.viewer.close_view()
+	check_chat_layout()
 	if owner:
 		if not await wait_for(func(): return has_message("hello-host"), "guest chat"):
 			return
